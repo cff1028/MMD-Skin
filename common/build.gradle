@@ -1,0 +1,47 @@
+apply from: rootProject.file('gradle/spatial-ui.gradle')
+ architectury {
+    common("fabric", "neoforge")
+}
+
+configurations { spatialUiNativeResources }
+
+dependencies {
+    compileOnly("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}") { transitive = false }
+    testImplementation("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}") { transitive = false }
+    testRuntimeOnly("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}:${spatialUiHostNativeClassifier}") { transitive = false }
+    spatialUiNativeClassifiers.each { classifier ->
+        spatialUiNativeResources("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}:${classifier}") { transitive = false }
+    }
+    // Declare Architectury as a mod dependency so Loom remaps it.
+    modImplementation("dev.architectury:architectury:${project.architectury_version}")
+    compileOnly("net.fabricmc:fabric-loader:${project.loader_version}")
+
+    // The loader modules relocate JLayer in their release JARs.
+    compileOnly("javazoom:jlayer:1.0.1") { transitive = false }
+
+    testImplementation("org.junit.jupiter:junit-jupiter-api:5.10.2")
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.10.2")
+}
+
+sourceSets {
+    main {
+    }
+}
+
+// Package natives under the mod namespace so NeoForge can find them through NanoVG's class loader.
+def extractSpatialUiNatives = tasks.register('extractSpatialUiNatives', Sync) {
+    from({ configurations.spatialUiNativeResources.collect { zipTree(it) } }) {
+        include 'windows/**/*.dll', 'linux/**/*.so', 'macos/**/*.dylib'
+        into 'assets/mmdskin/lumen/natives'
+    }
+    into layout.buildDirectory.dir('generated/spatial-ui-natives')
+    includeEmptyDirs = false
+}
+sourceSets.main.resources.srcDir(extractSpatialUiNatives)
+tasks.named('processResources') { dependsOn extractSpatialUiNatives }
+
+test {
+    useJUnitPlatform()
+    // GL tests create a hidden context and require a desktop driver.
+    systemProperty 'mmdskin.test.gl', providers.gradleProperty('mmdskinGlTests').orElse('false').get()
+}

@@ -1,0 +1,21 @@
+{
+  "target": "aarch64-linux-android",
+  "android_api": 26,
+  "ndk_version": "27.0.12077973",
+  "cxx_runtime": "private-static-libc++",
+  "source_sha256": "3c466fb2c81530bc8fcffcf4babcbbf738278ad3a72dafd9c22a7ad4682a1905",
+  "library_sha256": "b2d6a299b07c6c0587964513d0692b03dbc88e0bec9c22f752de83f8479cd392",
+  "needed": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+  ],
+  "native_func_exports": 157,
+  "jni_exports": 170,
+  "load_segment_alignments": [
+    16384,
+    16384,
+    16384,
+    16384
+  ]
+}

@@ -1,0 +1,27 @@
+MMD Skin Android ARM64 native engine
+
+The bundled natives/android-arm64/libmmd_engine.so is built for Android API 26
+using Android NDK 27.0.12077973. The Rust engine statically links Bullet 3.27,
+LLVM libc++, and LLVM libc++abi. C++ symbols are private to this library;
+the Android system C runtime remains dynamically linked.
+
+Bullet Continuous Collision Detection and Physics Library
+  https://github.com/bulletphysics/bullet3
+  zlib license; full upstream terms: Bullet-LICENSE.txt
+  Copied without modification from rust_engine/deps/bullet3/LICENSE.txt.
+
+LLVM libc++, libc++abi, and compiler runtime components
+  Apache-2.0 WITH LLVM-exception and preserved upstream historical terms.
+  Full upstream notices: ANDROID-NDK-LLVM-NOTICE.txt
+  Copied without modification from Android NDK 27.0.12077973:
+  toolchains/llvm/prebuilt/windows-x86_64/NOTICE
+  This is the upstream aggregate notice. Inclusion does not mean every listed
+  host tool or component is distributed in this mod.
+
+The build manifest at natives/android-arm64/build-info.json records the NDK
+version, Android API, source and artifact SHA-256 checksums, and ELF audit.
+Distributors rebuilding with another NDK should include that NDK's matching
+upstream notices and update this source attribution.
+
+Android NanoVG is provided by the launcher and is not bundled as a new Android
+native library by this mod; see SPATIAL-UI-NOTICE.txt for NanoVG attribution.

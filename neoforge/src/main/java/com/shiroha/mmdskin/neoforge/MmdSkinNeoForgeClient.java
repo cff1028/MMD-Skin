@@ -1,0 +1,35 @@
+package com.shiroha.mmdskin.neoforge;
+
+import com.shiroha.mmdskin.MmdSkin;
+import com.shiroha.mmdskin.MmdSkinClient;
+import com.shiroha.mmdskin.config.ConfigManager;
+import com.shiroha.mmdskin.neoforge.config.MmdSkinConfig;
+import com.shiroha.mmdskin.neoforge.register.MmdSkinRegisterClient;
+import com.shiroha.mmdskin.renderer.runtime.model.opengl.MMDModelOpenGL;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+
+@EventBusSubscriber(value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD, modid = MmdSkin.MOD_ID)
+public final class MmdSkinNeoForgeClient {
+    @SubscribeEvent
+    public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
+        MmdSkinRegisterClient.onRegisterKeyMappings(event);
+    }
+
+    @SubscribeEvent
+    public static void onRegisterEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        MmdSkinRegisterClient.onRegisterEntityRenderers(event);
+    }
+
+    @SubscribeEvent
+    public static void clientSetup(FMLClientSetupEvent event) {
+        MmdSkinConfig.init();
+        MmdSkinClient.initClient();
+        MmdSkinRegisterClient.Register();
+        MMDModelOpenGL.isMMDShaderEnabled = ConfigManager.isMMDShaderEnabled();
+    }
+}

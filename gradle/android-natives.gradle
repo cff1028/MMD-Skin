@@ -1,0 +1,62 @@
+// Desktop builds verify and package the Quest library without requiring a local Android SDK.
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+
+def androidEngineDir = rootProject.file('rust_engine')
+def androidNativeDir = rootProject.file('common/src/main/resources/natives/android-arm64')
+def androidLibrary = new File(androidNativeDir, 'libmmd_engine.so')
+def androidInfo = new File(androidNativeDir, 'build-info.json')
+def androidSourceFiles = fileTree(androidEngineDir) {
+    include '**/*.rs', '**/*.toml', '**/*.lock', '**/*.cpp', '**/*.h', '**/*.hpp', '**/*.c'
+    exclude '**/target/**', '**/.git/**', '**/.cargo/**'
+}
+
+def buildAndroidNative = tasks.register('buildAndroidRustEngine', Exec) {
+    group = 'build'
+    description = 'Cross-compile and audit Quest Android ARM64 JNI; requires NDK r27+ and the Rust Android target.'
+    workingDir rootProject.projectDir
+    doFirst {
+        def arguments = [rootProject.findProperty('pythonExecutable') ?: 'python',
+                         rootProject.file('scripts/build-android-native.py').absolutePath]
+        if (rootProject.hasProperty('androidNdk')) arguments += ['--ndk', rootProject.property('androidNdk')]
+        if (gradle.startParameter.offline) arguments += ['--offline']
+        commandLine arguments
+    }
+}
+
+def verifyAndroidNative = tasks.register('verifyAndroidRustEngine') {
+    group = 'verification'
+    description = 'Reject a missing, changed or stale packaged Quest JNI engine.'
+    inputs.files(androidSourceFiles)
+    inputs.files(androidLibrary, androidInfo)
+    mustRunAfter buildAndroidNative
+    doLast {
+        if (!androidLibrary.isFile() || !androidInfo.isFile()) {
+            throw new GradleException('Missing Quest native engine. Run buildAndroidRustEngine -PandroidNdk=<NDK r27+ path>.')
+        }
+        def info = new JsonSlurper().parse(androidInfo)
+        def sha256 = { byte[] bytes -> MessageDigest.getInstance('SHA-256').digest(bytes) }
+        byte[] library = androidLibrary.bytes
+        if (library.length < 20 || library[0] != 127 || library[1] != 69 || library[2] != 76 || library[3] != 70 ||
+                library[4] != 2 || library[5] != 1 || (library[18] & 255) != 183 || library[19] != 0) {
+            throw new GradleException('Packaged Quest engine is not ELF64 AArch64.')
+        }
+        if (sha256(library).encodeHex().toString() != info.library_sha256) {
+            throw new GradleException('Packaged Quest engine checksum changed; rebuild and audit it with buildAndroidRustEngine.')
+        }
+        def digest = MessageDigest.getInstance('SHA-256')
+        def relative = { File source -> androidEngineDir.toPath().relativize(source.toPath()).toString().replace('\\', '/') }
+        androidSourceFiles.files.sort { a, b -> relative(a) <=> relative(b) }.each { source ->
+            digest.update(relative(source).getBytes('UTF-8'))
+            digest.update((byte) 0)
+            digest.update(sha256(source.bytes))
+        }
+        if (digest.digest().encodeHex().toString() != info.source_sha256) {
+            throw new GradleException('Rust/Bullet sources changed since the Quest engine was built. Run buildAndroidRustEngine first.')
+        }
+        logger.lifecycle('[Rust Android] Verified ARM64 JNI, private libc++, source and artifact checksums.')
+    }
+}
+
+project(':common').tasks.named('processResources').configure { dependsOn verifyAndroidNative }
+project(':common').tasks.named('sourcesJar').configure { dependsOn verifyAndroidNative }

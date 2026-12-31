@@ -1,0 +1,158 @@
+package com.shiroha.mmdskin.config;
+
+import java.lang.reflect.Method;
+import java.util.LinkedHashMap;
+import java.nio.file.Path;
+import java.nio.file.Files;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+
+class ConfigDataTest {
+    @Test
+    void avatarLightingIsOptInForNewAndExistingConfigs(@TempDir Path folder) throws Exception {
+        assertEquals(false, ConfigData.load(folder).experimentalAvatarLightingEnabled);
+        Files.writeString(folder.resolve("config.json"), "{\"vrmMaterialsEnabled\":false}");
+        ConfigData legacy = ConfigData.load(folder);
+        assertEquals(false, legacy.experimentalAvatarLightingEnabled);
+        assertEquals(false, legacy.vrmMaterialsEnabled);
+
+        ConfigData live = new ConfigData();
+        try {
+            ConfigManager.init(new AbstractMmdSkinConfig(live) {});
+            for (boolean enabled : new boolean[]{true, false}) {
+                legacy.experimentalAvatarLightingEnabled = enabled;
+                legacy.copyTo(live);
+                live.save(folder);
+                assertEquals(enabled, ConfigManager.isExperimentalAvatarLightingEnabled());
+                assertEquals(enabled, ConfigData.load(folder).experimentalAvatarLightingEnabled);
+                assertEquals(false, ConfigManager.isVrmMaterialsEnabled());
+            }
+        } finally {
+            ConfigManager.init(null);
+        }
+        assertEquals(false, ConfigManager.isExperimentalAvatarLightingEnabled());
+    }
+
+    @Test
+    void vrmMaterialsDefaultToEnabledForExistingConfigs(@TempDir Path folder) throws Exception {
+        assertEquals(true,new ConfigData().vrmMaterialsEnabled);
+        Files.writeString(folder.resolve("config.json"),"{\"gpuSkinningEnabled\":true}");
+        assertEquals(true,ConfigData.load(folder).vrmMaterialsEnabled);
+    }
+
+    @Test
+    void vrmMaterialsDisabledSurvivesCopySaveAndReload(@TempDir Path folder) {
+        ConfigData source=new ConfigData();source.vrmMaterialsEnabled=false;
+        ConfigData draft=new ConfigData();source.copyTo(draft);
+        assertEquals(false,draft.vrmMaterialsEnabled);
+        draft.save(folder);
+        assertEquals(false,ConfigData.load(folder).vrmMaterialsEnabled);
+        try {
+            ConfigManager.init(new AbstractMmdSkinConfig(draft) {});
+            assertEquals(false,ConfigManager.isVrmMaterialsEnabled());
+            draft.vrmMaterialsEnabled=true;
+            assertEquals(true,ConfigManager.isVrmMaterialsEnabled());
+        } finally { ConfigManager.init(null); }
+        assertEquals(true,ConfigManager.isVrmMaterialsEnabled());
+    }
+
+    @Test
+    void shouldClampPerformancePhysicsAndVrFields() throws Exception {
+        ConfigData data = new ConfigData();
+        data.performanceLogIntervalSeconds = 0;
+        data.maxVisibleModelsPerFrame = 0;
+        data.animationLodMediumDistance = -1.0f;
+        data.animationLodFarDistance = 2.0f;
+        data.animationLodMediumUpdateInterval = 0;
+        data.animationLodFarUpdateInterval = 0;
+        data.maxPhysicsModelsPerFrame = 0;
+        data.physicsLodMaxDistance = -5.0f;
+        data.vrArmIKStrength = 9.0f;
+        data.vrKeyboardDragPositionMs = -1;
+        data.vrKeyboardDragRotationMs = 5000;
+
+        invokeNormalize(data);
+
+        assertEquals(1, data.performanceLogIntervalSeconds);
+        assertEquals(1, data.maxVisibleModelsPerFrame);
+        assertEquals(0.0f, data.animationLodMediumDistance);
+        assertEquals(2.0f, data.animationLodFarDistance);
+        assertEquals(1, data.animationLodMediumUpdateInterval);
+        assertEquals(1, data.animationLodFarUpdateInterval);
+        assertEquals(1, data.maxPhysicsModelsPerFrame);
+        assertEquals(0.0f, data.physicsLodMaxDistance);
+        assertEquals(1.0f, data.vrArmIKStrength);
+        assertEquals(0, data.vrKeyboardDragPositionMs);
+        assertEquals(1000, data.vrKeyboardDragRotationMs);
+    }
+
+    @Test
+    void shouldFallbackVrStrengthAndKeepMobReplacementMapInitialized() throws Exception {
+        ConfigData data = new ConfigData();
+        data.vrArmIKStrength = Float.NaN;
+        data.mobModelReplacements = null;
+
+        invokeNormalize(data);
+
+        assertEquals(1.0f, data.vrArmIKStrength);
+        assertNotNull(data.mobModelReplacements);
+    }
+
+    @Test
+    void shouldPreserveReplacementMappingsWhenCopying() {
+        ConfigData source = new ConfigData();
+        source.mobModelReplacements = new LinkedHashMap<>();
+        source.mobModelReplacements.put("minecraft:zombie", "mmd/zombie");
+
+        ConfigData target = new ConfigData();
+        source.copyTo(target);
+
+        assertEquals("mmd/zombie", target.mobModelReplacements.get("minecraft:zombie"));
+        assertEquals(1, target.mobModelReplacements.size());
+    }
+
+    @Test
+    void shouldCopyIntoProvidedTargetInstance() {
+        ConfigData source = new ConfigData();
+        source.mobModelReplacements.put("minecraft:skeleton", "mmd/skeleton");
+        ConfigData target = new ConfigData();
+
+        source.copyTo(target);
+
+        assertNotSame(source.mobModelReplacements, target.mobModelReplacements);
+        assertEquals(source.textureCacheBudgetMB, target.textureCacheBudgetMB);
+        assertEquals("mmd/skeleton", target.mobModelReplacements.get("minecraft:skeleton"));
+    }
+
+    @Test
+    void shouldPersistUtf8ConfigAndReloadNormalizedValues(@TempDir Path tempDir) {
+        ConfigData source = new ConfigData();
+        source.mobModelReplacements.put("minecraft:苦力怕", "模型-测试");
+        source.vrArmIKStrength = 3.0f;
+        source.performanceLogIntervalSeconds = 0;
+        assertEquals(false, source.vrKeyboardDragSmoothing);
+        source.vrKeyboardDragSmoothing = true;
+        source.vrKeyboardDragPositionMs = 230;
+        source.vrKeyboardDragRotationMs = 470;
+
+        source.save(tempDir);
+        ConfigData loaded = ConfigData.load(tempDir);
+
+        assertEquals("模型-测试", loaded.mobModelReplacements.get("minecraft:苦力怕"));
+        assertEquals(1.0f, loaded.vrArmIKStrength);
+        assertEquals(1, loaded.performanceLogIntervalSeconds);
+        assertEquals(true, loaded.vrKeyboardDragSmoothing);
+        assertEquals(230, loaded.vrKeyboardDragPositionMs);
+        assertEquals(470, loaded.vrKeyboardDragRotationMs);
+    }
+
+    private static void invokeNormalize(ConfigData data) throws Exception {
+        Method method = ConfigData.class.getDeclaredMethod("normalize");
+        method.setAccessible(true);
+        method.invoke(data);
+    }
+}

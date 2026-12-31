@@ -1,0 +1,62 @@
+pluginManagement {
+	repositories {
+		gradlePluginPortal()
+
+		// Resolve Architectury snapshots before trying fallback repositories.
+		maven {
+			name = 'Architectury'
+			url = 'https://maven.architectury.dev/'
+		}
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		maven {
+			name = 'Forge'
+			url = 'https://maven.minecraftforge.net/'
+		}
+
+		mavenCentral()
+
+		maven { url = 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/' }
+		maven { url = 'https://maven.aliyun.com/repository/public/' }
+		maven { url = 'https://repo.huaweicloud.com/repository/maven/' }
+	}
+}
+
+dependencyResolutionManagement {
+	repositories {
+		maven { url = 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/' }
+		maven { url = 'https://maven.aliyun.com/repository/public/' }
+		maven { url = 'https://repo.huaweicloud.com/repository/maven/' }
+
+		mavenCentral()
+		maven { url = 'https://maven.fabricmc.net/' }
+		maven { url = 'https://maven.architectury.dev/' }
+		maven { url = 'https://api.modrinth.com/maven' }
+		maven { url = 'https://maven.minecraftforge.net/' }
+		maven {
+			name = 'NeoForge'
+			url = 'https://neoforged.forgecdn.net/releases/'
+		}
+		maven { url = 'https://bmclapi2.bangbang93.com/maven/' }
+
+		// Restrict Forge artifacts to their official repositories.
+		exclusiveContent {
+			forRepository {
+				maven {
+					name = 'Forge'
+					url = 'https://maven.minecraftforge.net/'
+				}
+			}
+			filter {
+				includeGroup 'net.minecraftforge'
+				includeGroupByRegex 'net\\.minecraftforge\\..*'
+			}
+		}
+	}
+}
+rootProject.name = 'mmdskin'
+include 'common'
+include 'fabric'
+include 'neoforge'

@@ -1,0 +1,2 @@
+# The Android build script selects the linker from the supplied NDK.
+[target.aarch64-linux-android]

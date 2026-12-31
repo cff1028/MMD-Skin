@@ -1,0 +1,12 @@
+{
+    "vertex": "minecraft:core/position_tex",
+    "fragment": "mmdskin:core/mirror_surface",
+    "samplers": [{ "name": "Sampler0" }],
+    "uniforms": [
+        { "name": "MirrorOrigin", "type": "float", "count": 3, "values": [0,0,1] },
+        { "name": "MirrorRight", "type": "float", "count": 3, "values": [1,0,0] },
+        { "name": "MirrorUp", "type": "float", "count": 3, "values": [0,1,0] },
+        { "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1] },
+        { "name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1] }
+    ]
+}

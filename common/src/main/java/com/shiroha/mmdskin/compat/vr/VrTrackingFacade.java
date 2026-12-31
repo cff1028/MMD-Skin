@@ -1,0 +1,14 @@
+package com.shiroha.mmdskin.compat.vr;
+
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+
+interface VrTrackingFacade {
+    boolean isVrPlayer(Player player);
+
+    float[] getTrackingData(Player player);
+
+    float getBodyYawRadians(Player player);
+
+    Vec3 getLocalPlayerRenderOrigin(float partialTick);
+}

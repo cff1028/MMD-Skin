@@ -1,0 +1,6 @@
+/target/
+**/*.rs.bk
+
+# Cargo builds both optional tools from source.
+!/src/bin/
+!/src/bin/**

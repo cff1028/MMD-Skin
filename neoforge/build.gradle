@@ -1,0 +1,215 @@
+plugins {
+	id 'com.gradleup.shadow' version '8.3.6'
+}
+
+def isWindows = System.getProperty('os.name').toLowerCase().contains('windows')
+apply from: rootProject.file('gradle/spatial-ui.gradle')
+
+architectury {
+    platformSetupLoomIde()
+    neoForge()
+}
+
+loom {
+    runs {
+        client {
+            client()
+            name "NeoForge Client"
+            runDir "run/client"
+            if (isWindows) {
+                vmArgs "-Djavax.net.ssl.trustStoreType=Windows-ROOT"
+            }
+            vmArgs "-Dneoforge.enabledGameTestNamespace=mmdskin"
+            programArgs "--username", "Player1"
+        }
+        client2 {
+            client()
+            name "NeoForge Client 2"
+            runDir "run/client2"
+            if (isWindows) {
+                vmArgs "-Djavax.net.ssl.trustStoreType=Windows-ROOT"
+            }
+            vmArgs "-Dneoforge.enabledGameTestNamespace=mmdskin"
+            programArgs "--username", "Player2"
+        }
+        server {
+            server()
+            name "NeoForge Server"
+            runDir "run/server"
+            if (isWindows) {
+                vmArgs "-Djavax.net.ssl.trustStoreType=Windows-ROOT"
+            }
+            vmArgs "-Dneoforge.enabledGameTestNamespace=mmdskin"
+        }
+    }
+}
+
+configurations {
+    common
+    shadowCommon // Use a separate configuration to avoid Loom's shadow configuration.
+    shadowBundle
+    compileClasspath.extendsFrom common
+    runtimeClasspath.extendsFrom common
+    developmentNeoForge.extendsFrom common
+}
+
+// Load NanoVG in the GAME layer so the native loader mixin runs before LibNanoVG initializes.
+// Patch only Loom's generated copy to preserve the dependency cache and JarJar identity.
+tasks.withType(net.fabricmc.loom.build.nesting.NestableJarGenerationTask).configureEach {
+    inputs.property('spatialUiNanoVgModType', 'GAMELIBRARY')
+    inputs.property('spatialUiNanoVgModuleName', 'org.lwjgl.nanovg')
+    doLast {
+        def nestedApi = outputDirectory.file("lwjgl-nanovg-${spatialUiLwjglVersion}.jar").get().asFile
+        if (!nestedApi.isFile()) {
+            throw new GradleException("Missing generated NanoVG API jar: ${nestedApi}")
+        }
+        java.nio.file.FileSystems.newFileSystem(nestedApi.toPath(), Collections.emptyMap()).withCloseable { archive ->
+            def manifestPath = archive.getPath('/META-INF/MANIFEST.MF')
+            def manifest = java.nio.file.Files.newInputStream(manifestPath).withCloseable {
+                new java.util.jar.Manifest(it)
+            }
+            manifest.mainAttributes.putValue('FMLModType', 'GAMELIBRARY')
+            // Keep the client module name while allowing dedicated servers to resolve without LWJGL.
+            manifest.mainAttributes.putValue('Automatic-Module-Name', 'org.lwjgl.nanovg')
+            java.nio.file.Files.deleteIfExists(archive.getPath('/META-INF/versions/9/module-info.class'))
+            java.nio.file.Files.newOutputStream(manifestPath).withCloseable { manifest.write(it) }
+        }
+    }
+}
+
+shadowJar {
+    exclude "architectury.common.json"
+    exclude "fabric.mod.json"
+    configurations = [project.configurations.shadowCommon, project.configurations.shadowBundle]
+    archiveClassifier.set("dev-shadow")
+    relocate "javazoom", "com.shiroha.mmdskin.shadow.javazoom"
+
+    from(project(":common").sourceSets.main.resources)
+
+    exclude 'META-INF/versions/**'
+
+    mergeServiceFiles()
+
+    // Omit shaded module descriptors to avoid duplicate JPMS modules.
+    exclude 'module-info.class'
+}
+
+remapJar {
+	inputFile.set shadowJar.archiveFile
+	dependsOn shadowJar
+}
+
+jar {
+	archiveClassifier.set("dev")
+	from("${rootProject.projectDir}/LICENSE") {
+		rename { "${it}_${base.archivesName.get()}"}
+	}
+
+	manifest {
+		attributes([
+			'Specification-Title'     : 'Template Mod',
+			'Specification-Vendor'    : 'Template Author',
+			'Specification-Version'   : '1',
+			'Implementation-Title'    : project.name,
+			'Implementation-Version'  : project.version,
+			'Implementation-Vendor'   : 'Template Author'
+		])
+	}
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        url "https://maven.shedaniel.me/"
+        name "Shedaniel Maven"
+    }
+    maven {
+        url = "https://api.modrinth.com/maven"
+        name = "Modrinth Maven"
+    }
+    maven {
+        url "https://bmclapi2.bangbang93.com/maven/"
+        name "NeoForge Mirror"
+    }
+    maven {
+        url "https://neoforged.forgecdn.net/releases/"
+        name "NeoForge"
+    }
+    maven {
+        url "https://maven.architectury.dev/"
+        name "Architectury"
+    }
+    maven {
+        url "https://cursemaven.com"
+        name "CurseMaven"
+    }
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    def replaceProperties = [
+        minecraft_version: '1.21.4',
+        minecraft_version_range: '[1.21.4,1.22)',
+        neoforge_version: project.neoforge_version,
+        neoforge_version_range: '[21.4,)',
+        loader_version_range: '[4,)',
+        mod_id: 'mmdskin',
+        mod_name: '3D Skin Layers',
+        mod_version: project.version,
+        mod_authors: 'shiroha233, kjkjkAIStudio, asuka-mio, Gengorou-C',
+        mod_description: 'A mod that replaces Minecraft entity rendering with MMD models'
+    ]
+
+    inputs.properties replaceProperties
+
+    filesMatching(['META-INF/neoforge.mods.toml']) {
+        expand replaceProperties
+    }
+}
+
+dependencies {
+    common("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}") { transitive = false }
+    include("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}") { transitive = false }
+    runtimeOnly("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}:${spatialUiHostNativeClassifier}") { transitive = false }
+    spatialUiNativeClassifiers.each { classifier ->
+        shadowBundle("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}:${classifier}") { transitive = false }
+    }
+
+    common(project(path: ":common", configuration: "namedElements")) { transitive false }
+    shadowCommon(project(path: ":common", configuration: "transformProductionNeoForge")) { transitive false }
+
+    // Keep JLayer on the development classpath and relocate it in the release JAR.
+    common("javazoom:jlayer:1.0.1") { transitive = false }
+    shadowBundle("javazoom:jlayer:1.0.1") { transitive = false }
+
+    neoForge "net.neoforged:neoforge:${neoforge_version}"
+
+    modApi("dev.architectury:architectury-neoforge:${project.architectury_version}")
+    include("dev.architectury:architectury-neoforge:${project.architectury_version}")
+
+    modApi("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
+    include("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
+}
+
+sourcesJar {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    def commonSources = project(":common").sourcesJar
+    dependsOn commonSources
+    from commonSources.archiveFile.map { zipTree(it) }
+}
+
+components.java {
+    withVariantsFromConfiguration(project.configurations.shadowRuntimeElements) {
+        skip()
+    }
+}
+
+sourceSets {
+    main {
+        java {
+            // Keep the network package in common to avoid split packages during development.
+        }
+        resources {
+            exclude 'assets/mmdskin/lang/*.json'
+        }
+    }
+}

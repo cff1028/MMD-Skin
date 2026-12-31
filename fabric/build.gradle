@@ -1,0 +1,171 @@
+plugins {
+	id 'com.gradleup.shadow' version '8.3.6'
+}
+
+def isWindows = System.getProperty('os.name').toLowerCase().contains('windows')
+apply from: rootProject.file('gradle/spatial-ui.gradle')
+
+architectury {
+	platformSetupLoomIde()
+	fabric()
+}
+
+loom {
+	mixin {
+		defaultRefmapName = "mmdskin-fabric-refmap.json"
+	}
+	runs {
+		client {
+			client()
+			name "Fabric Client"
+			runDir "run/client"
+			if (isWindows) {
+				vmArgs "-Djavax.net.ssl.trustStoreType=Windows-ROOT"
+			}
+			programArgs "--username", "Player1"
+			vmArgs "-Xmx2G", "-Xms1G"
+		}
+		client2 {
+			client()
+			name "Fabric Client 2"
+			runDir "run/client2"
+			if (isWindows) {
+				vmArgs "-Djavax.net.ssl.trustStoreType=Windows-ROOT"
+			}
+			programArgs "--username", "Player2"
+			vmArgs "-Xmx2G", "-Xms1G"
+		}
+		server {
+			server()
+			name "Fabric Server"
+			runDir "run/server"
+			if (isWindows) {
+				vmArgs "-Djavax.net.ssl.trustStoreType=Windows-ROOT"
+			}
+		}
+	}
+}
+
+configurations {
+	common
+	shadowCommon // Use a separate configuration to avoid Loom's shadow configuration.
+	shadowBundle
+	compileClasspath.extendsFrom common
+	runtimeClasspath.extendsFrom common
+	developmentFabric.extendsFrom common
+}
+
+repositories {
+	maven {
+		url = "https://api.modrinth.com/maven"
+	}
+	maven {
+		url "https://maven.shedaniel.me/"
+		name "Shedaniel Maven"
+	}
+	maven {
+		url "https://maven.terraformersmc.com/releases/"
+		name "TerraformersMC"
+	}
+	maven {
+		url "https://maven.irisshaders.dev"
+		name "Iris Shaders"
+	}
+}
+
+dependencies {
+    common("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}") { transitive = false }
+    include("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}") { transitive = false }
+    runtimeOnly("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}:${spatialUiHostNativeClassifier}") { transitive = false }
+    spatialUiNativeClassifiers.each { classifier ->
+        shadowBundle("org.lwjgl:lwjgl-nanovg:${spatialUiLwjglVersion}:${classifier}") { transitive = false }
+    }
+
+	implementation project(":common")
+	common(project(path: ":common", configuration: "namedElements")) { transitive = false }
+	shadowCommon(project(path: ":common", configuration: "transformProductionFabric")) { transitive = false }
+
+	// Relocate JLayer to prevent duplicate JPMS exports from other mods.
+	common("javazoom:jlayer:1.0.1") { transitive = false }
+	shadowBundle("javazoom:jlayer:1.0.1") { transitive = false }
+
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+	modImplementation("dev.architectury:architectury-fabric:${project.architectury_version}") {
+		exclude group: "net.fabricmc.fabric-api"
+	}
+	include("dev.architectury:architectury-fabric:${project.architectury_version}")
+
+	modApi("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+		exclude(group: "net.fabricmc.fabric-api")
+	}
+	include("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}")
+
+	// Orihime pulls in Cardinal Components and needs Nashorn for animation scripts on Java 21.
+
+	// The development runtime must provide NightConfig for Forge Config API Port.
+
+}
+
+processResources {
+	inputs.property "version", project.version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": project.version
+	}
+}
+
+shadowJar {
+    exclude "architectury.common.json"
+    configurations = [project.configurations.shadowCommon, project.configurations.shadowBundle]
+    archiveClassifier.set("dev-shadow")
+    relocate "javazoom", "com.shiroha.mmdskin.shadow.javazoom"
+
+    from(project(":common").sourceSets.main.resources)
+
+    exclude 'META-INF/versions/**'
+
+    mergeServiceFiles()
+
+    // Omit shaded module descriptors to avoid duplicate JPMS modules.
+    exclude 'module-info.class'
+}
+
+remapJar {
+	inputFile.set shadowJar.archiveFile
+	dependsOn shadowJar
+	archiveClassifier.set(null)
+}
+
+jar {
+	archiveClassifier.set("dev")
+	from("${rootProject.projectDir}/LICENSE") {
+		rename { "${it}_${base.archivesName.get()}"}
+	}
+}
+sourcesJar {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    def commonSources = project(':common').sourcesJar
+    dependsOn commonSources
+    from commonSources.archiveFile.map { zipTree(it) }
+}
+
+components.java {
+    withVariantsFromConfiguration(project.configurations.shadowRuntimeElements) {
+        skip()
+    }
+}
+
+sourceSets {
+    main {
+        java {
+            // Keep the network package in common to avoid split packages during development.
+        }
+        resources {
+            exclude 'assets/mmdskin/lang/*.json'
+            exclude 'pack.mcmeta'
+        }
+    }
+}

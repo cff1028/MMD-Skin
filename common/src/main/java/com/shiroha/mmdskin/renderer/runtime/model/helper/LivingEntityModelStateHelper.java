@@ -1,0 +1,86 @@
+package com.shiroha.mmdskin.renderer.runtime.model.helper;
+
+import com.shiroha.mmdskin.NativeFunc;
+import com.shiroha.mmdskin.bonesync.PoseFrame;
+import com.shiroha.mmdskin.player.runtime.FirstPersonManager;
+import com.shiroha.mmdskin.renderer.api.RenderContext;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+
+public final class LivingEntityModelStateHelper {
+    private static final float MODEL_SCALE = 0.09f;
+
+    private LivingEntityModelStateHelper() {
+    }
+
+    public static void syncModelState(NativeFunc nativeFunc,
+                                      long modelHandle,
+                                      LivingEntity entity,
+                                      float entityYaw,
+                                      float tickDelta,
+                                      RenderContext context,
+                                      String modelName,
+                                      boolean stagePlaying,
+                                      boolean vrActive,
+                                      PoseFrame remotePose) {
+        if (context != null && context.isInventoryScene()) {
+            if (context.getSceneType() == RenderContext.SceneType.HELD_ITEM_WORKBENCH) {
+                nativeFunc.SetHeadAngle(modelHandle, 0, 0, 0, false);
+            } else {
+                HeadAngleHelper.updateHeadAngle(nativeFunc, modelHandle, entity, entityYaw, tickDelta, context);
+            }
+            nativeFunc.SetEyeTrackingEnabled(modelHandle, false);
+            nativeFunc.SetModelPositionAndYaw(modelHandle, 0, 0, 0, 0);
+            return;
+        }
+        if (stagePlaying) {
+            nativeFunc.SetHeadAngle(modelHandle, 0.0f, 0.0f, 0.0f, context.isWorldScene());
+        } else if (!vrActive) {
+            if (remotePose instanceof PoseFrame.Desktop desktop) {
+                float[] input = desktop.input();
+                HeadAngleHelper.applyWorldLook(nativeFunc, modelHandle, input[5], input[4]);
+            } else {
+                HeadAngleHelper.updateHeadAngle(nativeFunc, modelHandle, entity, entityYaw, tickDelta, context);
+            }
+            EyeTrackingHelper.updateEyeTracking(nativeFunc, modelHandle, entity, entityYaw, tickDelta, modelName);
+        }
+
+        Vec3 renderOrigin = entity instanceof Player player
+                ? resolveRenderOrigin(player, tickDelta)
+                : new Vec3(
+                        Mth.lerp(tickDelta, entity.xo, entity.getX()),
+                        Mth.lerp(tickDelta, entity.yo, entity.getY()),
+                        Mth.lerp(tickDelta, entity.zo, entity.getZ())
+                );
+
+        float posX = (float) (renderOrigin.x * MODEL_SCALE);
+        float posY = (float) (renderOrigin.y * MODEL_SCALE);
+        float posZ = (float) (renderOrigin.z * MODEL_SCALE);
+        float bodyYaw = remotePose != null ? (float) Math.toRadians(remotePose.bodyYawDeg()) : entity instanceof Player player
+                ? resolveBodyYaw(player, tickDelta)
+                : Mth.rotLerp(tickDelta, entity.yBodyRotO, entity.yBodyRot) * ((float) Math.PI / 180F);
+        nativeFunc.SetModelPositionAndYaw(modelHandle, posX, posY, posZ, bodyYaw);
+    }
+
+    private static Vec3 resolveRenderOrigin(Player player, float tickDelta) {
+        Vec3 renderOrigin = FirstPersonManager.vrRuntime().getRenderOrigin(player, tickDelta);
+        if (renderOrigin != null) {
+            return renderOrigin;
+        }
+        return new Vec3(
+                Mth.lerp(tickDelta, player.xo, player.getX()),
+                Mth.lerp(tickDelta, player.yo, player.getY()),
+                Mth.lerp(tickDelta, player.zo, player.getZ())
+        );
+    }
+
+    private static float resolveBodyYaw(Player player, float tickDelta) {
+        float vrBodyYaw = FirstPersonManager.vrRuntime().getBodyYawRad(player, tickDelta);
+        if (Float.isFinite(vrBodyYaw)) {
+            return vrBodyYaw;
+        }
+        return Mth.rotLerp(tickDelta, player.yBodyRotO, player.yBodyRot) * ((float) Math.PI / 180F);
+    }
+}
